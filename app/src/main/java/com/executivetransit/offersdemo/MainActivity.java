@@ -52,7 +52,9 @@ public class MainActivity extends Activity {
     private static final int MUTED = 0xff6f7074;
     private static final int BLUE = 0xff2c5dad;
     private static final int RIDE_BLUE = 0xff0d61b9;
-    private static final int PAPER = 0xfff8f6ef;
+    private static final int PAPER = 0xfff9f6ed;
+    private static final int TAB_SELECTED = 0xfff2f1ed;
+    private static final int PROFILE_TILE = 0xffe5e4df;
     private static final int WHITE = 0xfffdfdfd;
     private static final int DIVIDER = 0xffebedef;
     private static final int MATCH = -1;
@@ -66,7 +68,7 @@ public class MainActivity extends Activity {
                          String flight, String pickup, String pickupAddress, String dropoff,
                          String address, String estimate, String note, String payout) {}
 
-    private static final Offer[] OFFERS = {
+    private final Offer[] OFFERS = {
         new Offer("8:10 PM", "Tue, Dec 01", "Tue, 01 Dec", 0, "XE420", "HPN",
             "240 Airport Road, White Plains, NY 10604", "The Plaza",
             "768 5th Avenue, New York, NY 10019", "33.9 mi · 50 min est.",
@@ -107,14 +109,17 @@ public class MainActivity extends Activity {
         DRIVER("Driver name", "Julian Palokaj", "Albert Lalaj", true),
         PLATE("License plate", "IJMPI", "DASTY", true),
         PICKUP("Pickup name", "LGA · Terminal C", "Guastavino's", true),
+        DROPOFF("Drop-off name", "575 Fifth Ave", "Four Seasons Downtown", true),
         ADDRESS("Pickup address", "LaGuardia Airport Terminal C, Queens, NY 11371",
             "409 E 59th St, New York, NY 10022", true),
+        DROPOFF_ADDRESS("Drop-off address", "575 Fifth Ave, New York, NY 10019", "27 Barclay St, New York, NY 10007", false),
         INSTRUCTIONS("Pickup instructions", "At Terminal C, coordinate curbside pickup for faster service, "
             + "or meet your chauffeur at baggage claim.", "", false),
         DURATION("Ride duration", "8 hours", "2 hours", true),
         DISTANCE("Included distance", "320 km", "80 km", false),
         FLIGHT("Flight number", "DL1791", "", false),
         PASSENGER("Passenger name", "Mr. Alex Morgan", "Ms. Taylor Reed", true),
+        PHONE("Passenger phone number", "(203) 555-5546", "(203) 555-5546", true),
         NOTE("Ride notes", "First stop: 575 Fifth Ave. Use the entrance on 47th Street. "
             + "Final stop: Four Seasons Downtown, 27 Barclay Street.", "", false);
 
@@ -135,10 +140,11 @@ public class MainActivity extends Activity {
     private static final String PROFILE_RATING = "rating";
     private static final String PROFILE_STREAK = "streak";
     private static final String DEFAULT_NAME = "Sergio Garcia";
-    private static final String DEFAULT_RATING = "4.867";
-    private static final String DEFAULT_STREAK = "10";
+    private static final String DEFAULT_RATING = "4.806";
+    private static final String DEFAULT_STREAK = "6";
 
     private SharedPreferences demoProfile;
+    private SharedPreferences demoDisplay;
     private SharedPreferences demoRide;
     private SharedPreferences demoPastRides;
     private LinearLayout pastRideList;
@@ -173,9 +179,13 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         demoProfile = getSharedPreferences("demo_profile", MODE_PRIVATE);
+        demoDisplay = getSharedPreferences("demo_display", MODE_PRIVATE);
         demoRide = getSharedPreferences("demo_active_ride", MODE_PRIVATE);
         demoPastRides = getSharedPreferences("demo_past_rides", MODE_PRIVATE);
         migratePastAssignment();
+        resetDemoDates();
+        demoDisplay.edit().putBoolean("sampleOffers", true)
+            .putBoolean("sampleUpcoming", true).apply();
         if (state != null) {
             visible[0] = state.getBoolean("business", true);
             visible[1] = state.getBoolean("van", true);
@@ -188,6 +198,24 @@ public class MainActivity extends Activity {
             scrollY = state.getInt("scrollY");
         }
         render();
+    }
+
+    private void resetDemoDates() {
+        ZonedDateTime now = ZonedDateTime.now();
+        ZonedDateTime pickup = now.plusHours(5);
+        String time = pickup.format(RIDE_TIME);
+        String listDate = pickup.format(DateTimeFormatter.ofPattern("EEE, MMM dd", Locale.US));
+        String detailDate = pickup.format(RIDE_DATE);
+        for (int index = 0; index < OFFERS.length; index++) {
+            Offer previous = OFFERS[index];
+            OFFERS[index] = new Offer(time, listDate, detailDate, previous.vehicle(),
+                previous.flight(), previous.pickup(), previous.pickupAddress(), previous.dropoff(),
+                previous.address(), previous.estimate(), previous.note(), previous.payout());
+        }
+        demoRide.edit()
+            .putString(RideField.DATE.name(), now.toLocalDate().toString())
+            .putString(RideField.TIME.name(), now.format(DateTimeFormatter.ofPattern("HH:mm", Locale.US)))
+            .apply();
     }
 
     @Override protected void onRestart() {
@@ -228,10 +256,21 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
-        root = new FrameLayout(this);
+        root = new FrameLayout(this) {
+            private final Paint navigationBackground = new Paint();
+
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                // The system navigation area is white below the warm page background.
+                navigationBackground.setColor(Color.WHITE);
+                canvas.drawRect(0, getHeight() - getPaddingBottom(), getWidth(), getHeight(),
+                    navigationBackground);
+            }
+        };
         root.setBackgroundColor(openRide >= 0 ? 0xffc8dff3 : PAPER);
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setNavigationBarContrastEnforced(false);
             root.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(
                     android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
@@ -240,7 +279,7 @@ public class MainActivity extends Activity {
             });
         } else {
             getWindow().setStatusBarColor(openRide >= 0 ? 0xffc8dff3 : PAPER);
-            getWindow().setNavigationBarColor(PAPER);
+            getWindow().setNavigationBarColor(Color.WHITE);
         }
         setContentView(root);
         offerScroll = null;
@@ -255,11 +294,12 @@ public class MainActivity extends Activity {
         }
         if (tab == 0) {
             int count = 0;
-            for (Offer offer : OFFERS) if (visible[offer.vehicle()]) count++;
-            header(page, count == 0 ? "Offers" : "Offers (" + count + ")", "filter", "Filter offers",
-                () -> showFilter(CLASSES, visible));
+            if (demoDisplay.getBoolean("sampleOffers", false)) {
+                for (Offer offer : OFFERS) if (visible[offer.vehicle()]) count++;
+            }
+            offersHeader(page, count);
             if (count == 0) {
-                empty(page, "No offers available");
+                empty(page, "No offers at this time", "Available ride offers will be here", false);
             } else {
                 LinearLayout content = scrollContent(page);
                 for (int index = 0; index < OFFERS.length; index++) {
@@ -282,24 +322,29 @@ public class MainActivity extends Activity {
         if (detail >= 0) showDetails(detail);
     }
 
-    private void header(LinearLayout page, String title, String symbol, String description, Runnable action) {
+    private void offersHeader(LinearLayout page, int count) {
         FrameLayout header = new FrameLayout(this);
-        page.addView(header, new LinearLayout.LayoutParams(MATCH, dp(67)));
-        TextView label = text(title, 28, INK, false);
+        page.addView(header, new LinearLayout.LayoutParams(MATCH, dp(66)));
+        TextView label = text("Offers (" + count + ")", 26, INK, false);
         label.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         label.setGravity(Gravity.CENTER);
+        // The Android header centers the title slightly toward the leading edge.
+        label.setPaddingRelative(0, 0, dp(30), 0);
         header.addView(label, new FrameLayout.LayoutParams(MATCH, MATCH));
-        if (symbol != null) {
-            View button = new Icon(symbol, INK);
-            button.setBackground(touchBackground(0xfffdfbf6, 24, Color.WHITE));
-            button.setElevation(dp(5));
-            button.setContentDescription(description);
-            button.setOnClickListener(view -> action.run());
-            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER_VERTICAL | Gravity.END);
-            params.setMarginStart(dp(20));
-            params.setMarginEnd(dp(20));
-            header.addView(button, params);
-        }
+        addHeaderControl(header, "filter", "Filter offers",
+            () -> showFilter(CLASSES, visible, "sampleOffers", "Show sample offers"));
+    }
+
+    private void addHeaderControl(FrameLayout header, String symbol, String description, Runnable action) {
+        View button = new Icon(symbol, INK, 20);
+        button.setBackground(touchBackground(WHITE, 18, 0));
+        button.setElevation(dp(3));
+        button.setContentDescription(description);
+        button.setOnClickListener(view -> action.run());
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(32), dp(32),
+            Gravity.CENTER_VERTICAL | Gravity.END);
+        params.setMarginEnd(dp(15));
+        header.addView(button, params);
     }
 
     private LinearLayout scrollContent(LinearLayout page) {
@@ -313,11 +358,25 @@ public class MainActivity extends Activity {
         return content;
     }
 
-    private void empty(LinearLayout page, String message) {
-        TextView label = text(message, 16, MUTED, false);
-        label.setGravity(Gravity.CENTER);
-        label.setPadding(dp(20), 0, dp(20), dp(70));
-        page.addView(label, new LinearLayout.LayoutParams(MATCH, 0, 1));
+    private void empty(LinearLayout page, String title, String subtitle, boolean rides) {
+        FrameLayout body = new FrameLayout(this);
+        page.addView(body, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        LinearLayout message = column();
+        message.setPadding(dp(20), 0, dp(20), 0);
+        FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER);
+        placement.topMargin = dp(22);
+        body.addView(message, placement);
+
+        TextView heading = text(title, rides ? 26 : 16, INK, !rides);
+        heading.setGravity(Gravity.CENTER);
+        if (rides) heading.setTypeface(Typeface.create("serif", Typeface.NORMAL));
+        message.addView(heading, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        TextView description = text(subtitle, rides ? 16 : 14, rides ? INK : MUTED, false);
+        description.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams spacing = new LinearLayout.LayoutParams(MATCH, WRAP);
+        spacing.topMargin = dp(rides ? 10 : 11);
+        message.addView(description, spacing);
     }
 
     private void showYou(LinearLayout page) {
@@ -325,13 +384,13 @@ public class MainActivity extends Activity {
         scroll.setVerticalScrollBarEnabled(false);
         page.addView(scroll, new LinearLayout.LayoutParams(MATCH, MATCH));
         LinearLayout content = column();
-        content.setPadding(dp(15), dp(11), dp(15), dp(76));
+        content.setPadding(dp(15), 0, dp(15), dp(76));
         scroll.addView(content, new ScrollView.LayoutParams(MATCH, WRAP));
 
         FrameLayout toolbar = new FrameLayout(this);
-        content.addView(toolbar, new LinearLayout.LayoutParams(MATCH, dp(46)));
-        View bell = new Icon("bell", INK);
-        bell.setBackground(touchBackground(WHITE, 20, 0));
+        content.addView(toolbar, new LinearLayout.LayoutParams(MATCH, dp(66)));
+        View bell = new Icon("bell", INK, 21);
+        bell.setBackground(touchBackground(WHITE, 18, 0));
         bell.setElevation(dp(3));
         bell.setContentDescription("Notifications");
         bell.setOnClickListener(view -> new AlertDialog.Builder(this)
@@ -340,7 +399,7 @@ public class MainActivity extends Activity {
             .setNegativeButton("Close", null)
             .setPositiveButton("Edit profile", (dialog, button) -> editDemoProfile())
             .show());
-        toolbar.addView(bell, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.TOP | Gravity.END));
+        toolbar.addView(bell, new FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER_VERTICAL | Gravity.END));
 
         LinearLayout profile = row();
         profile.setGravity(Gravity.CENTER_VERTICAL);
@@ -353,17 +412,18 @@ public class MainActivity extends Activity {
         identity.setPadding(dp(15), 0, dp(6), 0);
         profile.addView(identity, new LinearLayout.LayoutParams(0, WRAP, 1));
         String driverName = demoProfile.getString(PROFILE_NAME, DEFAULT_NAME);
-        TextView name = text(driverName, 25, INK, false);
+        TextView name = text(driverName, 26, INK, false);
         name.setTypeface(Typeface.create("serif", Typeface.NORMAL));
         identity.addView(name);
         identity.addView(text("Profile details", 16, MUTED, false));
         profile.addView(new Icon("chevron", INK), new LinearLayout.LayoutParams(dp(20), dp(24)));
         profile.setOnClickListener(view -> showYouMessage("Profile details", driverName + "\nDemo chauffeur profile."));
 
-        int tile = 0xffe6e5e0;
+        int tile = PROFILE_TILE;
         LinearLayout survey = row();
         survey.setGravity(Gravity.CENTER_VERTICAL);
         survey.setPadding(dp(15), dp(14), dp(14), dp(14));
+        survey.setMinimumHeight(dp(91));
         survey.setBackground(touchBackground(tile, 16, 0));
         LinearLayout.LayoutParams surveyParams = new LinearLayout.LayoutParams(MATCH, WRAP);
         surveyParams.topMargin = dp(19);
@@ -385,13 +445,16 @@ public class MainActivity extends Activity {
         LinearLayout ratings = row();
         LinearLayout.LayoutParams ratingsParams = new LinearLayout.LayoutParams(MATCH, WRAP);
         ratingsParams.topMargin = dp(8);
-        ratingsParams.bottomMargin = dp(21);
+        ratingsParams.bottomMargin = dp(11);
         content.addView(ratings, ratingsParams);
         addYouMetric(ratings, "star", "90-day rating",
             demoProfile.getString(PROFILE_RATING, DEFAULT_RATING), tile, 8);
         addYouMetric(ratings, "flame", "5-star streak",
             demoProfile.getString(PROFILE_STREAK, DEFAULT_STREAK), tile, 0);
 
+        addVehicleReviews(content);
+        addYouRow(content, "chauffeurs", "Chauffeurs", "Driver management is simulated in this demo.");
+        addYouRow(content, "document", "Documents to confirm", "No documents need confirmation.");
         addYouRow(content, "document", "Your documents", "No documents in this demo.");
         addYouRow(content, "shield", "Security", "This demo has no sign-in or account security settings.");
         addYouRow(content, "feedback", "App feedback", "Feedback submissions are simulated in this demo.");
@@ -406,6 +469,29 @@ public class MainActivity extends Activity {
         version.setGravity(Gravity.CENTER);
         version.setPadding(0, dp(19), 0, 0);
         content.addView(version, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private void addVehicleReviews(LinearLayout content) {
+        LinearLayout card = column();
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setMinimumHeight(dp(111));
+        card.setPadding(dp(15), dp(15), dp(14), dp(15));
+        card.setBackground(touchBackground(PROFILE_TILE, 16, 0));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(MATCH, WRAP);
+        cardParams.bottomMargin = dp(23);
+        content.addView(card, cardParams);
+
+        LinearLayout header = row();
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(header, new LinearLayout.LayoutParams(MATCH, WRAP));
+        header.addView(text("Vehicle reviews · Success rate", 14, INK, false),
+            new LinearLayout.LayoutParams(0, WRAP, 1));
+        header.addView(new Icon("chevron", INK), new LinearLayout.LayoutParams(dp(22), dp(24)));
+        TextView rate = text("67%", 20, INK, true);
+        rate.setPadding(0, dp(8), 0, 0);
+        card.addView(rate);
+        card.setOnClickListener(view -> showYouMessage("Vehicle reviews",
+            "Sample review success rate: 67%."));
     }
 
     private void editDemoProfile() {
@@ -471,6 +557,7 @@ public class MainActivity extends Activity {
     private void addYouMetric(LinearLayout row, String symbol, String caption, String value, int color, int margin) {
         LinearLayout tile = column();
         tile.setPadding(dp(15), dp(15), dp(15), dp(17));
+        tile.setMinimumHeight(dp(111));
         tile.setBackground(shape(color, 16, 0));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, MATCH, 1);
         params.setMarginEnd(dp(margin));
@@ -516,14 +603,12 @@ public class MainActivity extends Activity {
         addRidePeriod(periods, "Past", true);
 
         if (!pastRides) {
-            View filter = new Icon("filter", INK);
-            filter.setBackground(touchBackground(WHITE, 24, 0));
-            filter.setElevation(dp(4));
-            filter.setContentDescription("Filter rides");
-            filter.setOnClickListener(view -> showFilter(RIDE_CLASSES, rideClasses));
-            FrameLayout.LayoutParams filterParams = new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.END | Gravity.CENTER_VERTICAL);
-            filterParams.setMarginEnd(dp(15));
-            controls.addView(filter, filterParams);
+            addHeaderControl(controls, "filter", "Filter rides",
+                () -> showFilter(RIDE_CLASSES, rideClasses, "sampleUpcoming", "Show sample upcoming rides"));
+            if (!demoDisplay.getBoolean("sampleUpcoming", false)) {
+                empty(page, "No upcoming rides", "Upcoming rides will appear here.", true);
+                return;
+            }
         }
 
         ScrollView scroll = new ScrollView(this);
@@ -541,7 +626,7 @@ public class MainActivity extends Activity {
         }
 
         LocalDate currentDate = null;
-        int[] order = rideDate(0).isAfter(rideDate(1)) ? new int[] {1, 0} : new int[] {0, 1};
+        int[] order = {0};
         for (int ride : order) {
             if (!rideClasses[rideClass(ride)]) continue;
             LocalDate pickupDate = rideDate(ride);
@@ -553,7 +638,7 @@ public class MainActivity extends Activity {
         }
         if (content.getChildCount() == 0) {
             page.removeView(scroll);
-            empty(page, "No upcoming rides");
+            empty(page, "No upcoming rides", "Upcoming rides will appear here.", true);
         }
     }
 
@@ -848,7 +933,9 @@ public class MainActivity extends Activity {
             new LinearLayout.LayoutParams(0, WRAP, 1));
         pickupTitle.addView(new Icon("chevron", INK), new LinearLayout.LayoutParams(dp(24), dp(24)));
         String instructions = rideValue(ride, RideField.INSTRUCTIONS);
-        TextView pickupText = text(instructions.isEmpty() ? address : address + ". " + instructions, 14, MUTED, false);
+        boolean airportTemplate = ride == 0 && demoRide.contains("pickupOption") && pickupOption() < 3;
+        TextView pickupText = text(airportTemplate ? instructions :
+            (instructions.isEmpty() ? address : address + ". " + instructions), 14, MUTED, false);
         pickupText.setLineSpacing(dp(3), 1);
         pickupText.setPadding(0, dp(3), 0, 0);
         stop.addView(pickupText);
@@ -875,9 +962,9 @@ public class MainActivity extends Activity {
 
         String passenger = rideValue(ride, RideField.PASSENGER);
         LinearLayout passengerRow = detailRow(content, "person", text(passenger, 16, INK, true));
-        passengerRow.addView(rideAction("message", "Message passenger", () -> showDemoContact("Message")),
+        passengerRow.addView(rideAction("message", "Message passenger", () -> dialPassenger()),
             new LinearLayout.LayoutParams(dp(36), dp(36)));
-        passengerRow.addView(rideAction("phone", "Call passenger", () -> showDemoContact("Call")),
+        passengerRow.addView(rideAction("phone", "Call passenger", () -> dialPassenger()),
             new LinearLayout.LayoutParams(dp(36), dp(36)));
 
         LinearLayout sign = detailRow(content, "sign", text("Pickup sign", 16, INK, true));
@@ -930,11 +1017,62 @@ public class MainActivity extends Activity {
             .setPositiveButton("Close", null).show();
     }
 
+    private void dialPassenger() {
+        String phone = rideValue(0, RideField.PHONE).trim();
+        Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)));
+        try {
+            startActivity(dial);
+        } catch (ActivityNotFoundException missingDialer) {
+            new AlertDialog.Builder(this).setTitle("Phone unavailable")
+                .setMessage("No phone dialer is installed on this device.")
+                .setPositiveButton("Close", null).show();
+        }
+    }
+
     private void showRideOptions(int ride) {
         AlertDialog.Builder options = new AlertDialog.Builder(this).setTitle("Ride help")
             .setMessage("This is an offline training ride.").setNegativeButton("Close", null);
         if (ride == 0) options.setPositiveButton("Edit demo ride", (dialog, button) -> editDemoRide());
         options.show();
+    }
+
+    private static final String[] PICKUP_OPTIONS = {"JFK", "EWR", "LGA", "NYC", "Hourly"};
+    private static final String[] DROPOFF_OPTIONS = {"JFK", "EWR", "LGA", "NYC", "Hourly"};
+    private static final String[][] AIRPORT_DROPOFFS = {
+        {"John F. Kennedy International Airport New York (JFK)", "NY 11430 New York, Queens, New York"},
+        {"Newark Liberty International Airport (EWR)", "07114 Newark, Newark"},
+        {"New York LaGuardia Airport (LGA)", "NY 11371 New York, Queens, New York"}
+    };
+    private static final RideField[] PICKUP_FIELDS = {
+        RideField.PICKUP, RideField.ADDRESS, RideField.INSTRUCTIONS
+    };
+    // Display instructions transcribed from the supplied templates; address is for navigation.
+    private static final String[][] AIRPORT_PICKUPS = {
+        {"John F. Kennedy International Airport New York (JFK)",
+         "John F. Kennedy International Airport, Queens, NY 11430",
+         "Construction: T1, T4, T5, T7:coordinate curbside pickup with your chauffeur. T8 domestic: meet at baggage claim; T8 international: meet after customs. Emirates guests: meet the Emirates greeter after customs., NY 11430 New York, Queens, New York"},
+        {"Newark Liberty International Airport (EWR)",
+         "Newark Liberty International Airport, Newark, NJ 07114",
+         "TA, TB, TC (Domestic): meet your chauffeur at baggage claim. TB, TC (International): meet your chauffeur after exiting customs., 07114 Newark, Newark"},
+        {"New York LaGuardia Airport (LGA)",
+         "LaGuardia Airport, Queens, NY 11371",
+         "Construction: TA (Marine Air Terminal): coordinate curbside pickup with your chauffeur. TB: Meet your chauffeur at the baggage claim assigned to your flight. TC: coordinate curbside pickup for faster service, or meet your chauffeur at baggage claim (longer walk)., NY 11371 New York, Queens, New York"}
+    };
+
+    private int pickupOption() {
+        String saved = demoRide.getString("pickupOption", "");
+        for (int i = 0; i < PICKUP_OPTIONS.length; i++) {
+            if (PICKUP_OPTIONS[i].equals(saved)) return i;
+        }
+        String name = rideValue(0, RideField.PICKUP).toUpperCase(Locale.US);
+        for (int i = 0; i < 3; i++) if (name.contains(PICKUP_OPTIONS[i])) return i;
+        return 3;
+    }
+
+    private int dropoffOption() {
+        String saved = demoRide.getString("dropoffOption", "");
+        for (int i = 0; i < DROPOFF_OPTIONS.length; i++) if (DROPOFF_OPTIONS[i].equals(saved)) return i;
+        return 3;
     }
 
     private void editDemoRide() {
@@ -943,7 +1081,30 @@ public class MainActivity extends Activity {
         form.setPadding(dp(20), dp(8), dp(20), dp(12));
         scroll.addView(form);
         EnumMap<RideField, EditText> fields = new EnumMap<>(RideField.class);
+        Spinner pickup = new Spinner(this);
+        ArrayAdapter<String> pickupChoices = new ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_item, PICKUP_OPTIONS);
+        pickupChoices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        pickup.setAdapter(pickupChoices);
+        pickup.setSelection(pickupOption());
+        TextView dropoffChoiceLabel = text("Drop-off location", 13, MUTED, true);
+        Spinner dropoff = new Spinner(this);
+        ArrayAdapter<String> dropoffChoices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, DROPOFF_OPTIONS);
+        dropoffChoices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        dropoff.setAdapter(dropoffChoices);
+        dropoff.setSelection(dropoffOption());
+        dropoff.setId(View.generateViewId());
+        dropoffChoiceLabel.setLabelFor(dropoff.getId());
+        form.addView(dropoffChoiceLabel);
+        form.addView(dropoff, new LinearLayout.LayoutParams(MATCH, dp(48)));
         for (RideField field : RideField.values()) {
+            if (field == RideField.PICKUP) {
+                TextView pickupLabel = text("Pickup location", 13, MUTED, true);
+                pickup.setId(View.generateViewId());
+                pickupLabel.setLabelFor(pickup.getId());
+                form.addView(pickupLabel);
+                form.addView(pickup, new LinearLayout.LayoutParams(MATCH, dp(48)));
+            }
             TextView label = text(field.label, 13, MUTED, true);
             label.setPadding(0, dp(8), 0, 0);
             form.addView(label);
@@ -958,6 +1119,56 @@ public class MainActivity extends Activity {
             form.addView(input, new LinearLayout.LayoutParams(MATCH, WRAP));
             fields.put(field, input);
         }
+        String[][] customDrafts = new String[2][3];
+        for (int custom = 0; custom < 2; custom++) {
+            for (int field = 0; field < PICKUP_FIELDS.length; field++) {
+                RideField key = PICKUP_FIELDS[field];
+                customDrafts[custom][field] = demoRide.getString(
+                    "pickupCustom" + custom + key.name(), pickupOption() >= 3 ? rideValue(0, key) : "");
+            }
+        }
+        int[] previousPickup = {-1};
+        pickup.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                if (previousPickup[0] == position) return;
+                if (previousPickup[0] >= 3) {
+                    for (int i = 0; i < PICKUP_FIELDS.length; i++) {
+                        customDrafts[previousPickup[0] - 3][i] = fields.get(PICKUP_FIELDS[i]).getText().toString();
+                    }
+                }
+                for (int i = 0; i < PICKUP_FIELDS.length; i++) {
+                    EditText input = fields.get(PICKUP_FIELDS[i]);
+                    input.setText(position < 3 ? AIRPORT_PICKUPS[position][i] : customDrafts[position - 3][i]);
+                    input.setEnabled(position >= 3);
+                    input.setTextColor(INK);
+                    input.setError(null);
+                }
+                previousPickup[0] = position;
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        int[] previousDropoff = {-1};
+        dropoff.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                if (previousDropoff[0] == position) return;
+                EditText name = fields.get(RideField.DROPOFF);
+                EditText destination = fields.get(RideField.DROPOFF_ADDRESS);
+                EditText duration = fields.get(RideField.DURATION);
+                if (position < 3) {
+                    name.setText(AIRPORT_DROPOFFS[position][0]);
+                    destination.setText(AIRPORT_DROPOFFS[position][1]);
+                    name.setEnabled(false); destination.setEnabled(false); duration.setEnabled(true);
+                } else if (position == 3) {
+                    name.setEnabled(true); destination.setEnabled(true); duration.setEnabled(true);
+                } else {
+                    name.setText("Hourly"); destination.setText("Hourly service");
+                    destination.setText("");
+                    name.setEnabled(false); destination.setEnabled(false); duration.setEnabled(true);
+                }
+                previousDropoff[0] = position;
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
         TextView classLabel = text("Service class", 13, MUTED, true);
         form.addView(classLabel);
         Spinner service = new Spinner(this);
@@ -994,6 +1205,22 @@ public class MainActivity extends Activity {
                     return;
                 }
                 changes.putString(field.name(), value);
+            }
+            int selectedPickup = pickup.getSelectedItemPosition();
+            int selectedDropoff = dropoff.getSelectedItemPosition();
+            if (selectedDropoff == 3 && fields.get(RideField.DROPOFF_ADDRESS).getText().toString().trim().isEmpty()) {
+                fields.get(RideField.DROPOFF_ADDRESS).requestFocus();
+                fields.get(RideField.DROPOFF_ADDRESS).setError("Enter a drop-off address for NYC");
+                return;
+            }
+            changes.putString("pickupOption", PICKUP_OPTIONS[selectedPickup]);
+            changes.putString("dropoffOption", DROPOFF_OPTIONS[selectedDropoff]);
+            for (int custom = 0; custom < 2; custom++) {
+                for (int i = 0; i < PICKUP_FIELDS.length; i++) {
+                    String value = selectedPickup == custom + 3
+                        ? fields.get(PICKUP_FIELDS[i]).getText().toString().trim() : customDrafts[custom][i];
+                    changes.putString("pickupCustom" + custom + PICKUP_FIELDS[i].name(), value);
+                }
             }
             changes.putInt("serviceClass", service.getSelectedItemPosition())
                 .putBoolean("passengerOnBoard", onBoard.isChecked())
@@ -1321,22 +1548,24 @@ public class MainActivity extends Activity {
         LinearLayout nav = row();
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(dp(3), dp(3), dp(3), dp(3));
-        boolean wideBar = tab != 0;
-        nav.setBackground(shape(wideBar ? 0xffebebeb : 0xfffcfaf6, 32, Color.WHITE));
-        nav.setElevation(dp(wideBar ? 4 : 10));
-        int available = getResources().getDisplayMetrics().widthPixels - dp(wideBar ? 52 : 56);
-        int width = Math.min(dp(wideBar ? 350 : 274), available);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, dp(wideBar ? 48 : 62),
+        GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[] {0xffeeeeee, 0xffe3e3e3});
+        background.setCornerRadius(dp(28));
+        background.setStroke(dp(1), 0xffe6e6e6);
+        nav.setBackground(background);
+        nav.setElevation(dp(4));
+        int available = getResources().getDisplayMetrics().widthPixels - dp(52);
+        int width = Math.min(dp(420), available);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, dp(48),
             Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        params.bottomMargin = dp(12);
+        params.bottomMargin = dp(14);
         root.addView(nav, params);
         for (int index = 0; index < TABS.length; index++) {
             int selection = index;
-            int color = tab == index ? (wideBar ? RIDE_BLUE : BLUE) : INK;
+            int color = tab == index ? RIDE_BLUE : INK;
             LinearLayout item = column();
             item.setGravity(Gravity.CENTER);
-            int selectedColor = wideBar ? 0xfff2f1ee : 0xffebe9e4;
-            item.setBackground(touchBackground(tab == index ? selectedColor : Color.TRANSPARENT, 30, 0));
+            item.setBackground(touchBackground(tab == index ? TAB_SELECTED : Color.TRANSPARENT, 26, 0));
             item.setContentDescription(TABS[index]);
             item.setSelected(tab == index);
             nav.addView(item, new LinearLayout.LayoutParams(0, MATCH, 1));
@@ -1344,7 +1573,6 @@ public class MainActivity extends Activity {
             TextView label = text(TABS[index], 11, color, true);
             label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(WRAP, WRAP);
-            labelParams.topMargin = dp(wideBar ? 0 : 3);
             item.addView(label, labelParams);
             item.setOnClickListener(view -> {
                 if (selection == tab) return;
@@ -1355,14 +1583,18 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showFilter(String[] classes, boolean[] selected) {
-        boolean[] draft = Arrays.copyOf(selected, selected.length);
+    private void showFilter(String[] classes, boolean[] selected, String sampleKey, String sampleLabel) {
+        String[] options = Arrays.copyOf(classes, classes.length + 1);
+        options[classes.length] = sampleLabel;
+        boolean[] draft = Arrays.copyOf(selected, options.length);
+        draft[classes.length] = demoDisplay.getBoolean(sampleKey, false);
         new AlertDialog.Builder(this)
             .setTitle("Service class")
-            .setMultiChoiceItems(classes, draft, (dialog, which, checked) -> draft[which] = checked)
+            .setMultiChoiceItems(options, draft, (dialog, which, checked) -> draft[which] = checked)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Apply", (dialog, which) -> {
                 System.arraycopy(draft, 0, selected, 0, selected.length);
+                demoDisplay.edit().putBoolean(sampleKey, draft[classes.length]).apply();
                 if (tab == 0) scrollY = 0;
                 render();
             }).show();
@@ -1545,6 +1777,12 @@ public class MainActivity extends Activity {
                     canvas.drawLine(17, 15, 18, 15, paint);
                     path(canvas, 3, 19, 3, 21, 7, 21, 7, 19);
                     path(canvas, 17, 19, 17, 21, 21, 21, 21, 19);
+                }
+                case "chauffeurs" -> {
+                    canvas.drawCircle(9, 8, 3.5f, paint);
+                    canvas.drawArc(2, 12, 16, 26, 180, 180, false, paint);
+                    canvas.drawArc(13, 4, 20, 11, 245, 220, false, paint);
+                    canvas.drawArc(12, 11, 23, 23, 270, 90, false, paint);
                 }
                 case "person" -> {
                     canvas.drawCircle(12, 8, 4, paint);

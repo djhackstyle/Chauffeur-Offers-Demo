@@ -1,5 +1,7 @@
 # Chauffeur Offers Demo
 
+Version 0.14 uses a shared Android-style tab bar and updates the Offers, Upcoming Rides, and You layouts. It includes the custom chauffeur launcher icon, demo offers and the editable upcoming ride on app open, refreshed demo times, airport and hourly route selectors, and passenger dialer actions.
+
 Version 0.11 adds the full-screen landscape Pickup sign. Open a ride and tap **Pickup sign** to show the current passenger name in uppercase on a light blue background. The sign keeps the screen awake. Use Android Back to return to the ride.
 
 Version 0.10 adds a shared Past rides editor. In **Rides → Past**, press and hold the selected **Past** tab, tap **Edit**, enter a driver name and a license plate, and tap **Save**. The saved values appear on every Past card. Past cards themselves are read-only. On upgrade from v0.9, the newest card with a saved assignment supplies the starting values.
@@ -10,7 +12,7 @@ The local profile editor is available from the You tab. In You, tap the bell, ch
 
 Ride Details is available from the Rides tab. In **Rides → Upcoming**, tap a card to view its booking, pickup, passenger, and notes. Tap the pickup to choose a map app or tap **Pickup sign** to display the sample passenger name.
 
-To edit the active training ride, open Julian's ride and tap **? → Edit demo ride**. Changes update the ride card and details and are saved on the device. Date uses YYYY-MM-DD, and pickup times use 24-hour HH:mm. Passenger contact buttons are simulated.
+To edit the active training ride, open Julian's ride and tap **? → Edit demo ride**. Changes update the ride card and details and are saved on the device. Pickup and drop-off selectors include JFK, EWR, LGA, NYC, and Hourly. Airport templates use fixed details; NYC addresses remain editable, and Hourly uses the duration field without a drop-off address. Date uses YYYY-MM-DD, and pickup times use 24-hour HH:mm. Enter a passenger phone number to open the device dialer from either contact button.
 
 The Upcoming Rides filter chooses a service class.
 

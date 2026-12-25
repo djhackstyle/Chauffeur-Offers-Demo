@@ -8,6 +8,8 @@
         </intent>
     </queries>
     <application android:label="Chauffeur Offers Demo"
+        android:icon="@drawable/app_icon"
+        android:roundIcon="@drawable/app_icon"
         android:allowBackup="false" android:theme="@style/AppTheme">
         <activity android:name=".PickupSignActivity"
             android:exported="false"
