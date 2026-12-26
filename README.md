@@ -1,6 +1,8 @@
 # Chauffeur Offers Demo
 
-Version 0.14 uses a shared Android-style tab bar and updates the Offers, Upcoming Rides, and You layouts. It includes the custom chauffeur launcher icon, demo offers and the editable upcoming ride on app open, refreshed demo times, airport and hourly route selectors, and passenger dialer actions.
+Version 0.15 reorganizes the active demo ride editor into booking, driver and vehicle, pickup, drop-off, passenger and additional options sections. Native calendar and clock dialogs replace typed dates and times. A ride status selector supports Scheduled, On the way, At pickup, and Passenger on board (POB). The upcoming ride card and details now show the selected destination or hourly duration correctly. Demo offers and pickup date/time refresh on launch, while other saved details are retained.
+
+Version 0.14 includes the custom chauffeur launcher icon, refreshed demo times, airport and hourly route selectors, and passenger dialer actions.
 
 Version 0.11 adds the full-screen landscape Pickup sign. Open a ride and tap **Pickup sign** to show the current passenger name in uppercase on a light blue background. The sign keeps the screen awake. Use Android Back to return to the ride.
 
@@ -12,7 +14,7 @@ The local profile editor is available from the You tab. In You, tap the bell, ch
 
 Ride Details is available from the Rides tab. In **Rides → Upcoming**, tap a card to view its booking, pickup, passenger, and notes. Tap the pickup to choose a map app or tap **Pickup sign** to display the sample passenger name.
 
-To edit the active training ride, open Julian's ride and tap **? → Edit demo ride**. Changes update the ride card and details and are saved on the device. Pickup and drop-off selectors include JFK, EWR, LGA, NYC, and Hourly. Airport templates use fixed details; NYC addresses remain editable, and Hourly uses the duration field without a drop-off address. Date uses YYYY-MM-DD, and pickup times use 24-hour HH:mm. Enter a passenger phone number to open the device dialer from either contact button.
+To edit the active training ride, open the upcoming ride and tap **? → Edit demo ride**. Changes update the ride card and details and are saved on the device. Pickup choices are JFK, EWR, LGA, and NYC; drop-off choices also include Hourly. Airport templates use fixed details; NYC addresses remain editable, and Hourly uses a 1–24 hour selector without a drop-off address. Included hourly distance is calculated at 40 km per hour. Transfer distance is optional. Switching between route types preserves the custom NYC address and separately saved hourly duration. Transfer destinations open the map chooser. Enter a passenger phone number to open the device dialer from either contact button.
 
 The Upcoming Rides filter chooses a service class.
 
@@ -20,7 +22,7 @@ Offer Details includes a map picker. Open an offer and tap the pickup or drop-of
 
 The Offers list and details run offline. The selected map app handles location, traffic, and routing. Accept displays a demo message.
 
-Use the filter to choose which service classes appear. Turn off both classes to see the empty state. The app uses fictional trip details, works offline, and requests no permissions.
+Use the filter to choose which service classes appear. Turn off all classes to see the empty state. The app uses fictional trip details, works offline, and requests no permissions.
 
 ## Build the APK on GitHub
 

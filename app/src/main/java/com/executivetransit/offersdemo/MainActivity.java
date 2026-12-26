@@ -3,6 +3,8 @@ package com.executivetransit.offersdemo;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,19 +21,24 @@ import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
+import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -41,9 +48,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.Arrays;
-import java.util.EnumMap;
 import java.util.Locale;
 
 
@@ -60,7 +65,7 @@ public class MainActivity extends Activity {
     private static final int MATCH = -1;
     private static final int WRAP = -2;
     private static final String[] CLASSES = {"Business", "Van/SUV"};
-    private static final String[] RIDE_CLASSES = {"Business", "SUV/Van"};
+    private static final String[] RIDE_CLASSES = {"Business", "SUV/Van", "First"};
     private static final String[] TABS = {"Offers", "Rides", "You"};
     private static final String[] TAB_ICONS = {"bag", "car", "person"};
 
@@ -163,10 +168,10 @@ public class MainActivity extends Activity {
     }
 
     private int rideClass(int ride) {
-        return ride == 0 ? demoRide.getInt("serviceClass", 1) : 0;
+        return ride == 0 ? Math.max(0, Math.min(RIDE_CLASSES.length - 1, demoRide.getInt("serviceClass", 1))) : 0;
     }
 
-    private final boolean[] rideClasses = {true, true};
+    private final boolean[] rideClasses = {true, true, true};
     private boolean pastRides;
     private final boolean[] visible = {true, true};
     private FrameLayout root;
@@ -183,7 +188,8 @@ public class MainActivity extends Activity {
         demoRide = getSharedPreferences("demo_active_ride", MODE_PRIVATE);
         demoPastRides = getSharedPreferences("demo_past_rides", MODE_PRIVATE);
         migratePastAssignment();
-        resetDemoDates();
+        migrateRideEditor();
+        resetDemoDates(state == null);
         demoDisplay.edit().putBoolean("sampleOffers", true)
             .putBoolean("sampleUpcoming", true).apply();
         if (state != null) {
@@ -191,6 +197,7 @@ public class MainActivity extends Activity {
             visible[1] = state.getBoolean("van", true);
             rideClasses[0] = state.getBoolean("rideBusiness", true);
             rideClasses[1] = state.getBoolean("rideSuv", true);
+            rideClasses[2] = state.getBoolean("rideFirst", true);
             pastRides = state.getBoolean("pastRides");
             tab = state.getInt("tab");
             detail = state.getInt("detail", -1);
@@ -200,7 +207,7 @@ public class MainActivity extends Activity {
         render();
     }
 
-    private void resetDemoDates() {
+    private void resetDemoDates(boolean newSession) {
         ZonedDateTime now = ZonedDateTime.now();
         ZonedDateTime pickup = now.plusHours(5);
         String time = pickup.format(RIDE_TIME);
@@ -212,7 +219,7 @@ public class MainActivity extends Activity {
                 previous.flight(), previous.pickup(), previous.pickupAddress(), previous.dropoff(),
                 previous.address(), previous.estimate(), previous.note(), previous.payout());
         }
-        demoRide.edit()
+        if (newSession) demoRide.edit()
             .putString(RideField.DATE.name(), now.toLocalDate().toString())
             .putString(RideField.TIME.name(), now.format(DateTimeFormatter.ofPattern("HH:mm", Locale.US)))
             .apply();
@@ -229,6 +236,7 @@ public class MainActivity extends Activity {
         state.putBoolean("van", visible[1]);
         state.putBoolean("rideBusiness", rideClasses[0]);
         state.putBoolean("rideSuv", rideClasses[1]);
+        state.putBoolean("rideFirst", rideClasses[2]);
         state.putBoolean("pastRides", pastRides);
         state.putInt("tab", tab);
         state.putInt("detail", detail);
@@ -673,7 +681,7 @@ public class MainActivity extends Activity {
                 currentDate = date;
             }
             LinearLayout card = rideCard(pickup.format(RIDE_TIME), ride.pickup(), ride.dropOff(),
-                driver, plate, ride.vehicle(), false);
+                driver, plate, ride.vehicle(), "");
             addRideCard(content, card, 8);
         }
     }
@@ -766,11 +774,12 @@ public class MainActivity extends Activity {
     private LinearLayout upcomingRideCard(int ride) {
         LinearLayout card = rideCard(
             rideTime(rideValue(ride, RideField.TIME)),
-            rideValue(ride, RideField.PICKUP).split(" · ", 2)[0],
-            rideValue(ride, RideField.DURATION),
+            ride == 0 && pickupOption() < 3 ? PICKUP_OPTIONS[pickupOption()]
+                : rideValue(ride, RideField.PICKUP).split(" · ", 2)[0],
+            ride == 0 ? dropoffCardLabel() : rideValue(ride, RideField.DURATION),
             rideValue(ride, RideField.DRIVER).split(" ", 2)[0],
             rideValue(ride, RideField.PLATE), rideClass(ride),
-            ride == 0 && demoRide.getBoolean("passengerOnBoard", true));
+            ride == 0 ? RIDE_STATUS_LABELS[rideStatus()] : "");
         card.setBackground(touchBackground(WHITE, 15, 0));
         card.setOnClickListener(view -> {
             openRide = ride;
@@ -780,7 +789,7 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout rideCard(String pickupTime, String pickup, String destinationOrDuration,
-                                  String firstName, String plate, int vehicle, boolean passengerOnBoard) {
+                                  String firstName, String plate, int vehicle, String rideStatusLabel) {
         LinearLayout card = column();
         card.setPadding(dp(12), dp(14), dp(12), dp(14));
         card.setBackground(shape(WHITE, 15, 0));
@@ -796,9 +805,10 @@ public class MainActivity extends Activity {
         TextView time = text(pickupTime, 16, INK, true);
         time.setGravity(Gravity.CENTER);
         timeColumn.addView(time);
-        if (passengerOnBoard) {
-            TextView status = text("POB", 12, RIDE_BLUE, true);
-            status.setContentDescription("Passenger on board");
+        if (!rideStatusLabel.isEmpty()) {
+            TextView status = text(rideStatusLabel, 12, RIDE_BLUE, true);
+            status.setGravity(Gravity.CENTER);
+            if (rideStatusLabel.equals("POB")) status.setContentDescription("Passenger on board");
             status.setPadding(0, dp(3), 0, 0);
             timeColumn.addView(status);
         }
@@ -834,11 +844,11 @@ public class MainActivity extends Activity {
         iconParams.setMarginEnd(dp(5));
         item.addView(new Icon(symbol, iconColor), iconParams);
         TextView label = text(value, size, color, false);
-        if (pastRides) {
+        if (pastRides || symbol.equals("ride-pickup") || symbol.equals("ride-duration")) {
             label.setMaxLines(1);
             label.setEllipsize(TextUtils.TruncateAt.END);
         }
-        item.addView(label);
+        item.addView(label, new LinearLayout.LayoutParams(WRAP, WRAP));
         return item;
     }
 
@@ -888,7 +898,8 @@ public class MainActivity extends Activity {
         times.setGravity(Gravity.CENTER_VERTICAL);
         timeBlock.addView(times);
         times.addView(text(rideTime(rideValue(ride, RideField.TIME)), 16, INK, true));
-        String original = rideValue(ride, RideField.ORIGINAL_TIME);
+        boolean airportPickup = ride == 0 && pickupOption() < 3;
+        String original = airportPickup ? rideValue(ride, RideField.ORIGINAL_TIME) : "";
         if (!original.isEmpty()) {
             TextView previous = text(rideTime(original), 14, MUTED, false);
             previous.setPaintFlags(previous.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
@@ -896,7 +907,7 @@ public class MainActivity extends Activity {
             times.addView(previous);
             times.addView(new Icon("info", MUTED), new LinearLayout.LayoutParams(dp(17), dp(17)));
         }
-        String flight = rideValue(ride, RideField.FLIGHT);
+        String flight = airportPickup ? rideValue(ride, RideField.FLIGHT) : "";
         TextView timeContext = text(flight.isEmpty() ? rideDate(ride).format(RIDE_DATE)
             : "Adjusts with flight status", 14, MUTED, false);
         timeContext.setPadding(0, dp(3), 0, 0);
@@ -933,7 +944,7 @@ public class MainActivity extends Activity {
             new LinearLayout.LayoutParams(0, WRAP, 1));
         pickupTitle.addView(new Icon("chevron", INK), new LinearLayout.LayoutParams(dp(24), dp(24)));
         String instructions = rideValue(ride, RideField.INSTRUCTIONS);
-        boolean airportTemplate = ride == 0 && demoRide.contains("pickupOption") && pickupOption() < 3;
+        boolean airportTemplate = airportPickup;
         TextView pickupText = text(airportTemplate ? instructions :
             (instructions.isEmpty() ? address : address + ". " + instructions), 14, MUTED, false);
         pickupText.setLineSpacing(dp(3), 1);
@@ -942,7 +953,7 @@ public class MainActivity extends Activity {
         stop.setBackground(touchBackground(Color.TRANSPARENT, 8, 0));
         stop.setOnClickListener(view -> showMapPicker(address));
 
-        if (ride == 0 && demoRide.getBoolean("meetAndGreet", true)) {
+        if (airportPickup && demoRide.getBoolean("meetAndGreet", true)) {
             TextView meet = text("ⓘ Meet & greet pickup", 14, RIDE_BLUE, false);
             meet.setPadding(dp(30), dp(14), 0, 0);
             routeSection.addView(meet);
@@ -951,10 +962,31 @@ public class MainActivity extends Activity {
         LinearLayout durationRow = detailRow(routeSection, "ride-duration", duration);
         durationRow.setPadding(0, dp(15), 0, 0);
         durationRow.setGravity(Gravity.TOP);
-        duration.addView(text(rideValue(ride, RideField.DURATION), 16, INK, true));
-        String distance = rideValue(ride, RideField.DISTANCE);
+        boolean hourly = ride != 0 || dropoffOption() == 4;
+        if (hourly) {
+            duration.addView(text(ride == 0 ? DemoRideData.hoursLabel(hourlyHours()) : rideValue(ride, RideField.DURATION), 16, INK, true));
+        } else {
+            LinearLayout destinationTitle = row();
+            destinationTitle.setGravity(Gravity.CENTER_VERTICAL);
+            duration.addView(destinationTitle, new LinearLayout.LayoutParams(MATCH, WRAP));
+            destinationTitle.addView(text(rideValue(ride, RideField.DROPOFF), 16, INK, true),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+            destinationTitle.addView(new Icon("chevron", INK), new LinearLayout.LayoutParams(dp(24), dp(24)));
+            String destination = rideValue(ride, RideField.DROPOFF_ADDRESS);
+            if (!destination.equals(rideValue(ride, RideField.DROPOFF))) {
+                TextView destinationAddress = text(destination, 14, MUTED, false);
+                destinationAddress.setLineSpacing(dp(3), 1);
+                destinationAddress.setPadding(0, dp(3), 0, 0);
+                duration.addView(destinationAddress);
+            }
+            String mapAddress = dropoffOption() < 3 ? AIRPORT_PICKUPS[dropoffOption()][1] : destination;
+            duration.setBackground(touchBackground(Color.TRANSPARENT, 8, 0));
+            duration.setOnClickListener(view -> showMapPicker(mapAddress));
+        }
+        String distance = ride == 0 ? (hourly ? (hourlyHours() * 40) + " km" : tripDistanceLabel())
+            : rideValue(ride, RideField.DISTANCE);
         if (!distance.isEmpty()) {
-            TextView included = text("incl. " + distance, 14, MUTED, false);
+            TextView included = text((hourly ? "incl. " : "") + distance, 14, MUTED, false);
             included.setPadding(0, dp(4), 0, 0);
             duration.addView(included);
         }
@@ -1019,6 +1051,12 @@ public class MainActivity extends Activity {
 
     private void dialPassenger() {
         String phone = rideValue(0, RideField.PHONE).trim();
+        if (phone.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("No phone number")
+                .setMessage("Add a passenger phone number in the demo ride editor.")
+                .setPositiveButton("Close", null).show();
+            return;
+        }
         Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone)));
         try {
             startActivity(dial);
@@ -1036,15 +1074,14 @@ public class MainActivity extends Activity {
         options.show();
     }
 
-    private static final String[] PICKUP_OPTIONS = {"JFK", "EWR", "LGA", "NYC", "Hourly"};
+    private static final String[] PICKUP_OPTIONS = {"JFK", "EWR", "LGA", "NYC"};
     private static final String[] DROPOFF_OPTIONS = {"JFK", "EWR", "LGA", "NYC", "Hourly"};
+    private static final String[] RIDE_STATUSES = {"Scheduled", "On the way", "At pickup", "Passenger on board (POB)"};
+    private static final String[] RIDE_STATUS_LABELS = {"", "On the way", "At pickup", "POB"};
     private static final String[][] AIRPORT_DROPOFFS = {
         {"John F. Kennedy International Airport New York (JFK)", "NY 11430 New York, Queens, New York"},
         {"Newark Liberty International Airport (EWR)", "07114 Newark, Newark"},
         {"New York LaGuardia Airport (LGA)", "NY 11371 New York, Queens, New York"}
-    };
-    private static final RideField[] PICKUP_FIELDS = {
-        RideField.PICKUP, RideField.ADDRESS, RideField.INSTRUCTIONS
     };
     // Display instructions transcribed from the supplied templates; address is for navigation.
     private static final String[][] AIRPORT_PICKUPS = {
@@ -1061,186 +1098,467 @@ public class MainActivity extends Activity {
 
     private int pickupOption() {
         String saved = demoRide.getString("pickupOption", "");
+        if (saved.equals("Hourly")) return 3;
         for (int i = 0; i < PICKUP_OPTIONS.length; i++) {
             if (PICKUP_OPTIONS[i].equals(saved)) return i;
         }
-        String name = rideValue(0, RideField.PICKUP).toUpperCase(Locale.US);
-        for (int i = 0; i < 3; i++) if (name.contains(PICKUP_OPTIONS[i])) return i;
-        return 3;
+        return Arrays.asList(PICKUP_OPTIONS).indexOf(DemoRideData.airportCode(rideValue(0, RideField.PICKUP)));
     }
 
     private int dropoffOption() {
         String saved = demoRide.getString("dropoffOption", "");
-        for (int i = 0; i < DROPOFF_OPTIONS.length; i++) if (DROPOFF_OPTIONS[i].equals(saved)) return i;
-        return 3;
+        for (int i = 0; i < DROPOFF_OPTIONS.length; i++) {
+            if (DROPOFF_OPTIONS[i].equals(saved)) return i;
+        }
+        if (DemoRideData.parseHours(rideValue(0, RideField.DURATION), -1) > 0) return 4;
+        return Arrays.asList(DROPOFF_OPTIONS).indexOf(DemoRideData.airportCode(rideValue(0, RideField.DROPOFF)));
+    }
+
+    private int hourlyHours() {
+        return Math.max(1, Math.min(24, demoRide.getInt("hourlyHours", 8)));
+    }
+
+    private int rideStatus() {
+        return Math.max(0, Math.min(RIDE_STATUSES.length - 1, demoRide.getInt("rideStatus",
+            demoRide.getBoolean("passengerOnBoard", true) ? 3 : 0)));
+    }
+
+    private String tripDistanceLabel() {
+        String distance = demoRide.getString("tripDistanceKm", "");
+        return distance.isEmpty() ? "" : distance + " km";
+    }
+
+    private String dropoffCardLabel() {
+        int option = dropoffOption();
+        if (option == 4) return DemoRideData.hoursLabel(hourlyHours());
+        if (option < 3) return DROPOFF_OPTIONS[option];
+        return rideValue(0, RideField.DROPOFF);
+    }
+
+    private void migrateRideEditor() {
+        if (demoRide.getBoolean("editorV15Migrated", false)) return;
+        int pickup = pickupOption();
+        int dropoff = dropoffOption();
+        String legacyDuration = rideValue(0, RideField.DURATION);
+        int hours = DemoRideData.parseHours(legacyDuration, 8);
+        String savedPickupAddress = rideValue(0, RideField.ADDRESS);
+        String cityPickup = pickup == 3 ? savedPickupAddress
+            : demoRide.getString("pickupCustom0ADDRESS", "");
+        String cityPickupName = pickup == 3 ? rideValue(0, RideField.PICKUP)
+            : demoRide.getString("pickupCustom0PICKUP", "");
+        String cityInstructions = pickup == 3 ? rideValue(0, RideField.INSTRUCTIONS)
+            : demoRide.getString("pickupCustom0INSTRUCTIONS", "");
+        String cityDropoff = dropoff == 3 ? rideValue(0, RideField.DROPOFF_ADDRESS) : "";
+        String cityDropoffName = dropoff == 3 ? rideValue(0, RideField.DROPOFF) : "";
+        if (dropoff == 3) {
+            String recovered = DemoRideData.recoveredDestination(cityDropoff, legacyDuration,
+                RideField.DROPOFF_ADDRESS.active);
+            if (!recovered.equals(cityDropoff)) cityDropoffName = DemoRideData.addressTitle(recovered);
+            cityDropoff = recovered;
+            if (cityDropoffName.isEmpty() || cityDropoffName.equals("Hourly") || cityDropoffName.equals("Hourly service")) {
+                cityDropoffName = DemoRideData.addressTitle(cityDropoff);
+            }
+        }
+        String distance = dropoff == 4 ? "" : DemoRideData.distanceKm(rideValue(0, RideField.DISTANCE));
+        SharedPreferences.Editor changes = demoRide.edit()
+            .putString("pickupOption", PICKUP_OPTIONS[pickup])
+            .putString("dropoffOption", DROPOFF_OPTIONS[dropoff])
+            .putString("nycPickupAddress", cityPickup)
+            .putString("nycPickupName", cityPickupName)
+            .putString("nycPickupInstructions", cityInstructions)
+            .putString("nycDropoffAddress", cityDropoff)
+            .putString("nycDropoffName", cityDropoffName)
+            .putInt("hourlyHours", hours)
+            .putString("tripDistanceKm", distance == null ? "" : distance)
+            .putInt("rideStatus", rideStatus());
+        if (pickup < 3) {
+            changes.putString(RideField.PICKUP.name(), AIRPORT_PICKUPS[pickup][0])
+                .putString(RideField.ADDRESS.name(), AIRPORT_PICKUPS[pickup][1])
+                .putString(RideField.INSTRUCTIONS.name(), AIRPORT_PICKUPS[pickup][2]);
+        }
+        if (dropoff < 3) {
+            changes.putString(RideField.DROPOFF.name(), AIRPORT_DROPOFFS[dropoff][0])
+                .putString(RideField.DROPOFF_ADDRESS.name(), AIRPORT_DROPOFFS[dropoff][1]);
+        } else if (dropoff == 3) {
+            changes.putString(RideField.DROPOFF.name(), cityDropoffName)
+                .putString(RideField.DROPOFF_ADDRESS.name(), cityDropoff);
+        } else {
+            changes.putString(RideField.DROPOFF.name(), "")
+                .putString(RideField.DROPOFF_ADDRESS.name(), "");
+        }
+        changes.putString(RideField.DURATION.name(), DemoRideData.hoursLabel(hours))
+            .putBoolean("editorV15Migrated", true).apply();
+    }
+
+    private void editorSection(LinearLayout form, String title) {
+        if (form.getChildCount() != 0) divider(form, 19, 16);
+        TextView heading = text(title.toUpperCase(Locale.US), 12, RIDE_BLUE, true);
+        heading.setLetterSpacing(0.06f);
+        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        form.addView(heading, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private TextView editorLabel(LinearLayout parent, String value) {
+        TextView label = text(value, 13, MUTED, true);
+        label.setPadding(0, dp(10), 0, dp(5));
+        parent.addView(label, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return label;
+    }
+
+    private EditText editorInput(LinearLayout parent, String label, String value, int type, boolean multiline) {
+        TextView title = editorLabel(parent, label);
+        EditText input = new EditText(this);
+        input.setId(View.generateViewId());
+        title.setLabelFor(input.getId());
+        input.setTextSize(16);
+        input.setTextColor(INK);
+        input.setInputType(type | (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
+        input.setSingleLine(!multiline);
+        if (multiline) {
+            input.setMinLines(2);
+            input.setMaxLines(5);
+            input.setGravity(Gravity.TOP);
+        }
+        input.setMinHeight(dp(46));
+        input.setPadding(dp(12), dp(11), dp(12), dp(11));
+        input.setBackground(shape(Color.WHITE, 9, 0xffd8dce0));
+        input.setText(value);
+        parent.addView(input, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return input;
+    }
+
+    private Spinner editorChoice(LinearLayout parent, String label, String[] values, int selected) {
+        TextView title = editorLabel(parent, label);
+        Spinner spinner = new Spinner(this);
+        spinner.setId(View.generateViewId());
+        title.setLabelFor(spinner.getId());
+        ArrayAdapter<String> choices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(choices);
+        spinner.setSelection(selected);
+        spinner.setPadding(dp(10), 0, dp(8), 0);
+        parent.addView(spinner, new LinearLayout.LayoutParams(MATCH, dp(48)));
+        return spinner;
+    }
+
+    private LinearLayout editorHalf(LinearLayout parent, boolean first) {
+        LinearLayout half = column();
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, WRAP, 1);
+        if (first) params.setMarginEnd(dp(10));
+        parent.addView(half, params);
+        return half;
+    }
+
+    private TextView editorPicker(LinearLayout parent, String label, String value) {
+        TextView title = editorLabel(parent, label);
+        TextView picker = text(value, 15, INK, false);
+        picker.setId(View.generateViewId());
+        title.setLabelFor(picker.getId());
+        picker.setGravity(Gravity.CENTER_VERTICAL);
+        picker.setMinHeight(dp(46));
+        picker.setPadding(dp(12), dp(10), dp(10), dp(10));
+        picker.setBackground(touchBackground(Color.WHITE, 9, 0xffd8dce0));
+        picker.setFocusable(true);
+        parent.addView(picker, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return picker;
+    }
+
+    private void chooseTime(TextView picker, LocalTime[] selected, boolean optional) {
+        LocalTime initial = selected[0] == null ? LocalTime.now() : selected[0];
+        TimePickerDialog dialog = new TimePickerDialog(this, (view, hour, minute) -> {
+            selected[0] = LocalTime.of(hour, minute);
+            picker.setText(selected[0].format(RIDE_TIME));
+        }, initial.getHour(), initial.getMinute(), android.text.format.DateFormat.is24HourFormat(this));
+        if (optional) dialog.setButton(AlertDialog.BUTTON_NEUTRAL, "Clear", (ignored, which) -> {
+            selected[0] = null;
+            picker.setText("Not set");
+        });
+        dialog.show();
+    }
+
+    private LinearLayout editorPreset(LinearLayout parent) {
+        LinearLayout box = column();
+        box.setBackground(shape(0xfff0f3f6, 10, 0));
+        box.setPadding(dp(12), dp(12), dp(12), dp(12));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(MATCH, WRAP);
+        params.topMargin = dp(5);
+        parent.addView(box, params);
+        return box;
+    }
+
+    private void showPreset(LinearLayout box, String name, String body) {
+        box.removeAllViews();
+        box.addView(text(name, 14, INK, true), new LinearLayout.LayoutParams(MATCH, WRAP));
+        TextView description = text(body, 13, MUTED, false);
+        description.setPadding(0, dp(6), 0, 0);
+        description.setLineSpacing(dp(2), 1f);
+        box.addView(description, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private String fieldValue(EditText input) {
+        return input.getText().toString().trim();
+    }
+
+    private boolean requireField(EditText input, String error) {
+        if (!fieldValue(input).isEmpty()) return true;
+        input.requestFocus();
+        input.setError(error);
+        return false;
+    }
+
+    private String retainedName(String address, String oldAddress, String oldName) {
+        return address.equals(oldAddress) && !oldName.isEmpty() ? oldName : DemoRideData.addressTitle(address);
+    }
+
+    private int selectedStatus(RadioGroup group, int[] ids) {
+        for (int i = 0; i < ids.length; i++) if (group.getCheckedRadioButtonId() == ids[i]) return i;
+        return 0;
     }
 
     private void editDemoRide() {
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
         LinearLayout form = column();
-        form.setPadding(dp(20), dp(8), dp(20), dp(12));
-        scroll.addView(form);
-        EnumMap<RideField, EditText> fields = new EnumMap<>(RideField.class);
-        Spinner pickup = new Spinner(this);
-        ArrayAdapter<String> pickupChoices = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, PICKUP_OPTIONS);
-        pickupChoices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        pickup.setAdapter(pickupChoices);
-        pickup.setSelection(pickupOption());
-        TextView dropoffChoiceLabel = text("Drop-off location", 13, MUTED, true);
-        Spinner dropoff = new Spinner(this);
-        ArrayAdapter<String> dropoffChoices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, DROPOFF_OPTIONS);
-        dropoffChoices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        dropoff.setAdapter(dropoffChoices);
-        dropoff.setSelection(dropoffOption());
-        dropoff.setId(View.generateViewId());
-        dropoffChoiceLabel.setLabelFor(dropoff.getId());
-        form.addView(dropoffChoiceLabel);
-        form.addView(dropoff, new LinearLayout.LayoutParams(MATCH, dp(48)));
-        for (RideField field : RideField.values()) {
-            if (field == RideField.PICKUP) {
-                TextView pickupLabel = text("Pickup location", 13, MUTED, true);
-                pickup.setId(View.generateViewId());
-                pickupLabel.setLabelFor(pickup.getId());
-                form.addView(pickupLabel);
-                form.addView(pickup, new LinearLayout.LayoutParams(MATCH, dp(48)));
-            }
-            TextView label = text(field.label, 13, MUTED, true);
-            label.setPadding(0, dp(8), 0, 0);
-            form.addView(label);
-            EditText input = new EditText(this);
-            input.setId(View.generateViewId());
-            label.setLabelFor(input.getId());
-            boolean multiline = field == RideField.INSTRUCTIONS || field == RideField.NOTE;
-            input.setInputType(InputType.TYPE_CLASS_TEXT | (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
-            input.setSingleLine(!multiline);
-            if (multiline) input.setMaxLines(4);
-            input.setText(rideValue(0, field));
-            form.addView(input, new LinearLayout.LayoutParams(MATCH, WRAP));
-            fields.put(field, input);
-        }
-        String[][] customDrafts = new String[2][3];
-        for (int custom = 0; custom < 2; custom++) {
-            for (int field = 0; field < PICKUP_FIELDS.length; field++) {
-                RideField key = PICKUP_FIELDS[field];
-                customDrafts[custom][field] = demoRide.getString(
-                    "pickupCustom" + custom + key.name(), pickupOption() >= 3 ? rideValue(0, key) : "");
-            }
-        }
-        int[] previousPickup = {-1};
-        pickup.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                if (previousPickup[0] == position) return;
-                if (previousPickup[0] >= 3) {
-                    for (int i = 0; i < PICKUP_FIELDS.length; i++) {
-                        customDrafts[previousPickup[0] - 3][i] = fields.get(PICKUP_FIELDS[i]).getText().toString();
-                    }
-                }
-                for (int i = 0; i < PICKUP_FIELDS.length; i++) {
-                    EditText input = fields.get(PICKUP_FIELDS[i]);
-                    input.setText(position < 3 ? AIRPORT_PICKUPS[position][i] : customDrafts[position - 3][i]);
-                    input.setEnabled(position >= 3);
-                    input.setTextColor(INK);
-                    input.setError(null);
-                }
-                previousPickup[0] = position;
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
-        });
-        int[] previousDropoff = {-1};
-        dropoff.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                if (previousDropoff[0] == position) return;
-                EditText name = fields.get(RideField.DROPOFF);
-                EditText destination = fields.get(RideField.DROPOFF_ADDRESS);
-                EditText duration = fields.get(RideField.DURATION);
-                if (position < 3) {
-                    name.setText(AIRPORT_DROPOFFS[position][0]);
-                    destination.setText(AIRPORT_DROPOFFS[position][1]);
-                    name.setEnabled(false); destination.setEnabled(false); duration.setEnabled(true);
-                } else if (position == 3) {
-                    name.setEnabled(true); destination.setEnabled(true); duration.setEnabled(true);
-                } else {
-                    name.setText("Hourly"); destination.setText("Hourly service");
-                    destination.setText("");
-                    name.setEnabled(false); destination.setEnabled(false); duration.setEnabled(true);
-                }
-                previousDropoff[0] = position;
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
-        });
-        TextView classLabel = text("Service class", 13, MUTED, true);
-        form.addView(classLabel);
-        Spinner service = new Spinner(this);
-        service.setId(View.generateViewId());
-        classLabel.setLabelFor(service.getId());
-        ArrayAdapter<String> classes = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, RIDE_CLASSES);
-        classes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        service.setAdapter(classes);
-        service.setSelection(rideClass(0));
-        form.addView(service, new LinearLayout.LayoutParams(MATCH, dp(48)));
-        CheckBox onBoard = new CheckBox(this);
-        onBoard.setText("Passenger on board (POB)");
-        onBoard.setChecked(demoRide.getBoolean("passengerOnBoard", true));
-        form.addView(onBoard);
+        form.setPadding(dp(20), dp(5), dp(20), dp(18));
+        scroll.addView(form, new ScrollView.LayoutParams(MATCH, WRAP));
+        int words = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS;
+        int addressType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS;
+
+        editorSection(form, "Booking information");
+        EditText booking = editorInput(form, "Booking number", rideValue(0, RideField.BOOKING),
+            InputType.TYPE_CLASS_TEXT, false);
+        LocalDate[] date = {rideDate(0)};
+        LocalTime[] time = {LocalTime.parse(rideValue(0, RideField.TIME))};
+        String savedOriginal = rideValue(0, RideField.ORIGINAL_TIME);
+        LocalTime[] original = {savedOriginal.isEmpty() ? null : LocalTime.parse(savedOriginal)};
+        LinearLayout dateTime = row();
+        form.addView(dateTime, new LinearLayout.LayoutParams(MATCH, WRAP));
+        DateTimeFormatter editorDate = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US);
+        TextView datePicker = editorPicker(editorHalf(dateTime, true), "Pickup date", date[0].format(editorDate));
+        TextView timePicker = editorPicker(editorHalf(dateTime, false), "Pickup time", time[0].format(RIDE_TIME));
+        datePicker.setOnClickListener(view -> new DatePickerDialog(this, (calendar, year, month, day) -> {
+            date[0] = LocalDate.of(year, month + 1, day);
+            datePicker.setText(date[0].format(editorDate));
+        }, date[0].getYear(), date[0].getMonthValue() - 1, date[0].getDayOfMonth()).show());
+        timePicker.setOnClickListener(view -> chooseTime(timePicker, time, false));
+        LinearLayout originalGroup = column();
+        form.addView(originalGroup, new LinearLayout.LayoutParams(MATCH, WRAP));
+        TextView originalPicker = editorPicker(originalGroup, "Original pickup time (optional)",
+            original[0] == null ? "Not set" : original[0].format(RIDE_TIME));
+        originalPicker.setOnClickListener(view -> chooseTime(originalPicker, original, true));
+
+        editorSection(form, "Driver & vehicle");
+        EditText driver = editorInput(form, "Driver name", rideValue(0, RideField.DRIVER), words, false);
+        LinearLayout assignment = row();
+        form.addView(assignment, new LinearLayout.LayoutParams(MATCH, WRAP));
+        EditText plate = editorInput(editorHalf(assignment, true), "License plate", rideValue(0, RideField.PLATE),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, false);
+        Spinner service = editorChoice(editorHalf(assignment, false), "Service class", RIDE_CLASSES, rideClass(0));
+
+        editorSection(form, "Pickup location");
+        Spinner pickup = editorChoice(form, "Pickup location", PICKUP_OPTIONS, pickupOption());
+        LinearLayout pickupPreset = editorPreset(form);
+        LinearLayout cityPickupGroup = column();
+        form.addView(cityPickupGroup, new LinearLayout.LayoutParams(MATCH, WRAP));
+        String oldPickup = demoRide.getString("nycPickupAddress", "");
+        String oldPickupName = demoRide.getString("nycPickupName", "");
+        EditText pickupAddress = editorInput(cityPickupGroup, "Pickup address", oldPickup, addressType, true);
+        LinearLayout airportFields = column();
+        form.addView(airportFields, new LinearLayout.LayoutParams(MATCH, WRAP));
+        EditText flight = editorInput(airportFields, "Flight number (optional)", rideValue(0, RideField.FLIGHT),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS, false);
         CheckBox meet = new CheckBox(this);
         meet.setText("Meet & greet pickup");
         meet.setChecked(demoRide.getBoolean("meetAndGreet", true));
-        form.addView(meet);
+        airportFields.addView(meet);
+
+        editorSection(form, "Drop-off location");
+        Spinner dropoff = editorChoice(form, "Drop-off location", DROPOFF_OPTIONS, dropoffOption());
+        LinearLayout dropoffPreset = editorPreset(form);
+        LinearLayout cityDropoffGroup = column();
+        form.addView(cityDropoffGroup, new LinearLayout.LayoutParams(MATCH, WRAP));
+        String oldDropoff = demoRide.getString("nycDropoffAddress", "");
+        String oldDropoffName = demoRide.getString("nycDropoffName", "");
+        EditText dropoffAddress = editorInput(cityDropoffGroup, "Drop-off address", oldDropoff, addressType, true);
+
+        LinearLayout hourlyGroup = column();
+        form.addView(hourlyGroup, new LinearLayout.LayoutParams(MATCH, WRAP));
+        String[] durations = new String[24];
+        for (int i = 0; i < durations.length; i++) durations[i] = DemoRideData.hoursLabel(i + 1);
+        Spinner hours = editorChoice(hourlyGroup, "Ride duration", durations, hourlyHours() - 1);
+        TextView included = text("Included distance: " + hourlyHours() * 40 + " km", 13, MUTED, false);
+        included.setPadding(0, dp(4), 0, dp(5));
+        hourlyGroup.addView(included);
+        LinearLayout tripGroup = column();
+        form.addView(tripGroup, new LinearLayout.LayoutParams(MATCH, WRAP));
+        EditText tripDistance = editorInput(tripGroup, "Trip distance (km, optional)",
+            demoRide.getString("tripDistanceKm", ""), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL, false);
+
+        editorSection(form, "Passenger information");
+        EditText passenger = editorInput(form, "Passenger name", rideValue(0, RideField.PASSENGER), words, false);
+        EditText phone = editorInput(form, "Passenger phone number", rideValue(0, RideField.PHONE), InputType.TYPE_CLASS_PHONE, false);
+
+        editorSection(form, "Additional options");
+        editorLabel(form, "Ride status");
+        RadioGroup statusGroup = new RadioGroup(this);
+        statusGroup.setOrientation(RadioGroup.VERTICAL);
+        int[] statusIds = new int[RIDE_STATUSES.length];
+        for (int i = 0; i < RIDE_STATUSES.length; i++) {
+            RadioButton radio = new RadioButton(this);
+            statusIds[i] = View.generateViewId();
+            radio.setId(statusIds[i]);
+            radio.setText(RIDE_STATUSES[i]);
+            statusGroup.addView(radio, new RadioGroup.LayoutParams(MATCH, WRAP));
+        }
+        statusGroup.check(statusIds[rideStatus()]);
+        form.addView(statusGroup);
+        EditText notes = editorInput(form, "Ride notes (optional)", rideValue(0, RideField.NOTE),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, true);
+
+        divider(form, 19, 12);
+        TextView previewLabel = text("Ride card preview", 13, MUTED, true);
+        form.addView(previewLabel);
+        LinearLayout preview = column();
+        preview.setPadding(0, dp(8), 0, dp(6));
+        form.addView(preview, new LinearLayout.LayoutParams(MATCH, WRAP));
+        Runnable refreshPreview = () -> {
+            int from = pickup.getSelectedItemPosition();
+            int to = dropoff.getSelectedItemPosition();
+            if (from < 0 || to < 0 || service.getSelectedItemPosition() < 0) return;
+            String fromLabel = from < 3 ? PICKUP_OPTIONS[from]
+                : retainedName(fieldValue(pickupAddress), oldPickup, oldPickupName);
+            String toLabel = to < 3 ? DROPOFF_OPTIONS[to] : to == 4
+                ? DemoRideData.hoursLabel(hours.getSelectedItemPosition() + 1)
+                : retainedName(fieldValue(dropoffAddress), oldDropoff, oldDropoffName);
+            preview.removeAllViews();
+            LinearLayout card = rideCard(time[0].format(RIDE_TIME), fromLabel.isEmpty() ? "Pickup address" : fromLabel,
+                toLabel.isEmpty() ? "Drop-off address" : toLabel, fieldValue(driver).split(" ", 2)[0],
+                fieldValue(plate), service.getSelectedItemPosition(), RIDE_STATUS_LABELS[selectedStatus(statusGroup, statusIds)]);
+            card.setElevation(dp(1));
+            preview.addView(card, new LinearLayout.LayoutParams(MATCH, WRAP));
+        };
+        TextWatcher previewWatcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable value) { refreshPreview.run(); }
+        };
+        for (TextView field : new TextView[] {pickupAddress, dropoffAddress, driver, plate, timePicker}) {
+            field.addTextChangedListener(previewWatcher);
+        }
+        statusGroup.setOnCheckedChangeListener((group, checked) -> refreshPreview.run());
+        service.setOnItemSelectedListener(onChoice(refreshPreview));
+
+        // Only toggle visibility. Custom addresses and the hourly selection are independent drafts.
+        Runnable refreshPickup = () -> {
+            int mode = pickup.getSelectedItemPosition();
+            boolean airport = mode >= 0 && mode < 3;
+            pickupPreset.setVisibility(airport ? View.VISIBLE : View.GONE);
+            airportFields.setVisibility(airport ? View.VISIBLE : View.GONE);
+            originalGroup.setVisibility(airport ? View.VISIBLE : View.GONE);
+            cityPickupGroup.setVisibility(airport ? View.GONE : View.VISIBLE);
+            if (airport) showPreset(pickupPreset, AIRPORT_PICKUPS[mode][0], AIRPORT_PICKUPS[mode][2]);
+            refreshPreview.run();
+        };
+        Runnable refreshDropoff = () -> {
+            int mode = dropoff.getSelectedItemPosition();
+            boolean airport = mode >= 0 && mode < 3;
+            dropoffPreset.setVisibility(airport ? View.VISIBLE : View.GONE);
+            cityDropoffGroup.setVisibility(mode == 3 ? View.VISIBLE : View.GONE);
+            hourlyGroup.setVisibility(mode == 4 ? View.VISIBLE : View.GONE);
+            tripGroup.setVisibility(mode == 4 ? View.GONE : View.VISIBLE);
+            if (airport) showPreset(dropoffPreset, AIRPORT_DROPOFFS[mode][0], AIRPORT_DROPOFFS[mode][1]);
+            refreshPreview.run();
+        };
+        pickup.setOnItemSelectedListener(onChoice(refreshPickup));
+        dropoff.setOnItemSelectedListener(onChoice(refreshDropoff));
+        hours.setOnItemSelectedListener(onChoice(() -> {
+            included.setText("Included distance: " + ((hours.getSelectedItemPosition() + 1) * 40) + " km");
+            refreshPreview.run();
+        }));
+        refreshPickup.run();
+        refreshDropoff.run();
+
         form.setFocusableInTouchMode(true);
         form.requestFocus();
-
         AlertDialog editor = new AlertDialog.Builder(this).setTitle("Edit demo ride")
             .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
         editor.show();
+        if (editor.getWindow() != null) {
+            editor.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
-            SharedPreferences.Editor changes = demoRide.edit();
-            for (RideField field : RideField.values()) {
-                EditText input = fields.get(field);
-                String value = input.getText().toString().trim();
-                String error = rideFieldError(field, value);
-                if (error != null) {
-                    input.requestFocus();
-                    input.setError(error);
-                    return;
-                }
-                changes.putString(field.name(), value);
-            }
-            int selectedPickup = pickup.getSelectedItemPosition();
-            int selectedDropoff = dropoff.getSelectedItemPosition();
-            if (selectedDropoff == 3 && fields.get(RideField.DROPOFF_ADDRESS).getText().toString().trim().isEmpty()) {
-                fields.get(RideField.DROPOFF_ADDRESS).requestFocus();
-                fields.get(RideField.DROPOFF_ADDRESS).setError("Enter a drop-off address for NYC");
+            int from = pickup.getSelectedItemPosition();
+            int to = dropoff.getSelectedItemPosition();
+            int selectedHours = hours.getSelectedItemPosition() + 1;
+            if (!requireField(booking, "Enter a booking number") || !requireField(driver, "Enter a driver name")
+                || !requireField(plate, "Enter a license plate")) return;
+            if (from == 3 && !requireField(pickupAddress, "Enter a pickup address")) return;
+            if (to == 3 && !requireField(dropoffAddress, "Enter a drop-off address")) return;
+            String distance = DemoRideData.distanceKm(fieldValue(tripDistance));
+            if (to != 4 && distance == null) {
+                tripDistance.requestFocus();
+                tripDistance.setError("Enter a distance in kilometers");
                 return;
             }
-            changes.putString("pickupOption", PICKUP_OPTIONS[selectedPickup]);
-            changes.putString("dropoffOption", DROPOFF_OPTIONS[selectedDropoff]);
-            for (int custom = 0; custom < 2; custom++) {
-                for (int i = 0; i < PICKUP_FIELDS.length; i++) {
-                    String value = selectedPickup == custom + 3
-                        ? fields.get(PICKUP_FIELDS[i]).getText().toString().trim() : customDrafts[custom][i];
-                    changes.putString("pickupCustom" + custom + PICKUP_FIELDS[i].name(), value);
-                }
-            }
-            changes.putInt("serviceClass", service.getSelectedItemPosition())
-                .putBoolean("passengerOnBoard", onBoard.isChecked())
-                .putBoolean("meetAndGreet", meet.isChecked()).apply();
+            if (!requireField(passenger, "Enter a passenger name")) return;
+
+            String customFrom = fieldValue(pickupAddress);
+            String customTo = fieldValue(dropoffAddress);
+            String customFromName = retainedName(customFrom, oldPickup, oldPickupName);
+            String customToName = retainedName(customTo, oldDropoff, oldDropoffName);
+            String customInstructions = customFrom.equals(oldPickup)
+                ? demoRide.getString("nycPickupInstructions", "") : "";
+            String fromName = from < 3 ? AIRPORT_PICKUPS[from][0] : customFromName;
+            String fromAddress = from < 3 ? AIRPORT_PICKUPS[from][1] : customFrom;
+            String fromInstructions = from < 3 ? AIRPORT_PICKUPS[from][2] : customInstructions;
+            String toName = to < 3 ? AIRPORT_DROPOFFS[to][0] : to == 3 ? customToName : "";
+            String toAddress = to < 3 ? AIRPORT_DROPOFFS[to][1] : to == 3 ? customTo : "";
+            int status = selectedStatus(statusGroup, statusIds);
+            SharedPreferences.Editor changes = demoRide.edit()
+                .putString(RideField.BOOKING.name(), fieldValue(booking))
+                .putString(RideField.DATE.name(), date[0].toString())
+                .putString(RideField.TIME.name(), time[0].toString())
+                .putString(RideField.ORIGINAL_TIME.name(), original[0] == null ? "" : original[0].toString())
+                .putString(RideField.DRIVER.name(), fieldValue(driver))
+                .putString(RideField.PLATE.name(), fieldValue(plate))
+                .putInt("serviceClass", service.getSelectedItemPosition())
+                .putString("pickupOption", PICKUP_OPTIONS[from])
+                .putString("dropoffOption", DROPOFF_OPTIONS[to])
+                .putString("nycPickupAddress", customFrom)
+                .putString("nycPickupName", customFromName)
+                .putString("nycPickupInstructions", customInstructions)
+                .putString("nycDropoffAddress", customTo)
+                .putString("nycDropoffName", customToName)
+                .putString(RideField.PICKUP.name(), fromName)
+                .putString(RideField.ADDRESS.name(), fromAddress)
+                .putString(RideField.INSTRUCTIONS.name(), fromInstructions)
+                .putString(RideField.DROPOFF.name(), toName)
+                .putString(RideField.DROPOFF_ADDRESS.name(), toAddress)
+                .putInt("hourlyHours", selectedHours)
+                .putString(RideField.DURATION.name(), DemoRideData.hoursLabel(selectedHours))
+                .putString(RideField.DISTANCE.name(), to == 4 ? (selectedHours * 40) + " km" : distance.isEmpty() ? "" : distance + " km")
+                .putString(RideField.FLIGHT.name(), fieldValue(flight))
+                .putBoolean("meetAndGreet", meet.isChecked())
+                .putString(RideField.PASSENGER.name(), fieldValue(passenger))
+                .putString(RideField.PHONE.name(), fieldValue(phone))
+                .putInt("rideStatus", status)
+                .putBoolean("passengerOnBoard", status == 3)
+                .putString(RideField.NOTE.name(), fieldValue(notes));
+            if (distance != null) changes.putString("tripDistanceKm", distance);
+            changes.apply();
             editor.dismiss();
             render();
         });
     }
 
-    private String rideFieldError(RideField field, String value) {
-        if (value.isEmpty()) return field.required ? "Enter " + field.label.toLowerCase(Locale.US) : null;
-        try {
-            if (field == RideField.DATE) LocalDate.parse(value);
-            if (field == RideField.TIME || field == RideField.ORIGINAL_TIME) LocalTime.parse(value);
-        } catch (DateTimeParseException invalid) {
-            return field == RideField.DATE ? "Use YYYY-MM-DD" : "Use 24-hour HH:mm";
-        }
-        return null;
+    private AdapterView.OnItemSelectedListener onChoice(Runnable refresh) {
+        return new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { refresh.run(); }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        };
     }
-
     private LinearLayout card(Offer offer, Runnable open) {
         LinearLayout card = column();
         card.setPadding(dp(16), dp(16), dp(16), dp(20));
